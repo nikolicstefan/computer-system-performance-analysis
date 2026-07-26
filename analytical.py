@@ -1,21 +1,16 @@
 import os
 
-import matplotlib.pyplot as plt
 import numpy as np
-import pandas as pd
-from openpyxl import load_workbook
-from openpyxl.drawing.image import Image
-from openpyxl.styles import Alignment, Border, Font, PatternFill, Side
 
 from network import build_network
-from params import (
-    A_MAX_K_PNG_PATH,
-    IMG_SCALE,
-    NODE_NAMES,
-    OUT_DIR,
-    RESULTS_XLSX_PATH,
-    K,
-    R,
+from params import OUT_DIR, K, R
+from utils import (
+    build_a_max_row,
+    build_Lr_row,
+    build_metrics_row,
+    write_a_max_to_excel,
+    write_Lr_to_excel,
+    write_metrics_to_excel,
 )
 
 
@@ -77,19 +72,18 @@ def calculate_metrics_jackson(Lr, S, a):
         u_i = l_i / mu_i # utilization
 
         if np.isclose(u_i, 1.0):
-            J_i = np.inf
+            j_i = np.inf
             J = np.inf
         else:
-            J_i = u_i / (1 - u_i) # mean number of jobs
+            j_i = u_i / (1 - u_i) # mean number of jobs
 
         if J != np.inf:
-            J += J_i
+            J += j_i
 
         metrics.append({
             "throughput": l_i,
-            "service_rate": mu_i,
             "utilization": u_i,
-            "mean_jobs": J_i,
+            "mean_jobs": j_i,
         })
 
     T = J / a # mean response time for system
@@ -107,204 +101,23 @@ if __name__ == "__main__":
         Lr = calculate_Lr(P, A)
         a_max, bottlenecks = calculate_a_max(Lr, S)
 
-        Lr_row = {
-            "K": k,
-        }
-
-        for i, name in enumerate(NODE_NAMES):
-            if i < len(Lr):
-                Lr_row[f"L'{name.lower()}"] = Lr[i]
-            else:
-                Lr_row[f"L'{name.lower()}"] = np.nan
-
+        Lr_row = build_Lr_row(k, Lr)
         Lr_rows.append(Lr_row)
 
-        a_max_rows.append({
-            "K": k,
-            "a_max": a_max,
-            "bottlenecks": ", ".join(
-                NODE_NAMES[b] for b in bottlenecks
-            ),
-        })
+        a_max_row = build_a_max_row(k, a_max, bottlenecks)
+        a_max_rows.append(a_max_row)
 
         for r in R:
             a = r * a_max
             metrics, T = calculate_metrics_jackson(Lr, S, a)
 
-            metrics_row = {
-                "K": k,
-                "r": r,
-                "a_max": a_max,
-                "a": a,
-                "T": T,
-                "bottlenecks": bottlenecks,
-            }
-
-            for i, name in enumerate(NODE_NAMES):
-                if i < len(metrics):
-                    metrics_row[f"U{name.lower()}"] = metrics[i]["utilization"]
-                else:
-                    metrics_row[f"U{name.lower()}"] = np.nan
-
-            for i, name in enumerate(NODE_NAMES):
-                if i < len(metrics):
-                    metrics_row[f"L{name.lower()}"] = metrics[i]["throughput"]
-                else:
-                    metrics_row[f"L{name.lower()}"] = np.nan
-
-            for i, name in enumerate(NODE_NAMES):
-                if i < len(metrics):
-                    metrics_row[f"J{name.lower()}"] = metrics[i]["mean_jobs"]
-                else:
-                    metrics_row[f"J{name.lower()}"] = np.nan
-
+            metrics_row = build_metrics_row(k, r, a_max, a, T, metrics, bottlenecks)
             metrics_rows.append(metrics_row)
 
     os.makedirs(OUT_DIR, exist_ok=True)
 
-    bold = Font(bold=True)
-
-    center = Alignment(
-        horizontal="center",
-        vertical="center",
-    )
-
-    right = Alignment(
-        horizontal="right",
-        vertical="center",
-    )
-
-    medium = Side(style="medium")
-
-    yellow_fill = PatternFill(
-        fill_type="solid",
-        start_color="FFFF00",
-        end_color="FFFF00",
-    )
-
-    Lr_df = pd.DataFrame(Lr_rows)
-
-    with pd.ExcelWriter(
-        RESULTS_XLSX_PATH,
-        engine="openpyxl",
-        mode="a" if os.path.exists(RESULTS_XLSX_PATH) else "w",
-        if_sheet_exists="replace" if os.path.exists(RESULTS_XLSX_PATH) else None,
-    ) as writer:
-
-        Lr_df.to_excel(
-            writer,
-            sheet_name="(Analytical) Throughputs",
-            index=False,
-        )
-
-        ws = writer.sheets["(Analytical) Throughputs"]
-
-        for cell in ws[1]:
-            cell.font = bold
-            cell.alignment = center
-
-    a_max_df = pd.DataFrame(a_max_rows)
-
-    with pd.ExcelWriter(
-        RESULTS_XLSX_PATH,
-        engine="openpyxl",
-        mode="a" if os.path.exists(RESULTS_XLSX_PATH) else "w",
-        if_sheet_exists="replace" if os.path.exists(RESULTS_XLSX_PATH) else None,
-    ) as writer:
-
-        a_max_df.to_excel(
-            writer,
-            sheet_name="(Analytical) a_max(K)",
-            index=False,
-        )
-
-        ws = writer.sheets["(Analytical) a_max(K)"]
-
-        ws.column_dimensions["C"].width = 28
-
-        for cell in ws[1]:
-            cell.font = bold
-            cell.alignment = center
-
-    plt.figure(figsize=(6, 4))
-
-    plt.plot(
-        a_max_df["K"],
-        a_max_df["a_max"],
-        marker="o",
-    )
-
-    plt.xlabel("K")
-    plt.ylabel("a_max")
-    plt.title("Dependence of maximum external arrival rate on number of user disks")
-    plt.grid(True)
-
-    plt.savefig(
-        A_MAX_K_PNG_PATH,
-        dpi=300,
-        bbox_inches="tight",
-    )
-
-    plt.close()
-
-    wb = load_workbook(RESULTS_XLSX_PATH)
-    ws = wb["(Analytical) a_max(K)"]
-    img = Image(A_MAX_K_PNG_PATH)
-    img.width *= IMG_SCALE
-    img.height *= IMG_SCALE
-    ws.add_image(img, "E2")
-    wb.save(RESULTS_XLSX_PATH)
-
-    metrics_df = pd.DataFrame(metrics_rows)
-
-    with pd.ExcelWriter(
-        RESULTS_XLSX_PATH,
-        engine="openpyxl",
-        mode="a" if os.path.exists(RESULTS_XLSX_PATH) else "w",
-        if_sheet_exists="replace" if os.path.exists(RESULTS_XLSX_PATH) else None,
-    ) as writer:
-
-        metrics_df.drop(columns=["bottlenecks"]).to_excel(
-            writer,
-            sheet_name="(Analytical) Metrics (Jackson)",
-            index=False,
-        )
-
-        ws = writer.sheets["(Analytical) Metrics (Jackson)"]
-
-        header = list(metrics_df.drop(columns=["bottlenecks"]).columns)
-
-        column_map = {
-            name: i + 1
-            for i, name in enumerate(header)
-        }
-
-        for col in ("A", "B"):
-            ws.column_dimensions[col].width = 8
-
-        for metrics_row in range(1, ws.max_row + 1):
-            cell = ws.cell(row=metrics_row, column=4)
-            cell.border = Border(right=medium)
-
-        for cell in ws[1]:
-            cell.font = bold
-            cell.alignment = center
-            cell.border = Border(
-                bottom=medium,
-                right=cell.border.right
-            )
-
-        for metrics_row in ws.iter_rows(min_row=2, min_col=5):
-            for cell in metrics_row:
-                cell.number_format = "0.0000"
-                cell.alignment = right
-
-        for metrics_row, bottlenecks in enumerate(metrics_df["bottlenecks"], start=2):
-            for b in bottlenecks:
-                name = NODE_NAMES[b]
-                column = column_map[f"U{name.lower()}"]
-                cell = ws.cell(row=metrics_row, column=column)
-                cell.fill = yellow_fill
-                cell.font = bold
+    write_Lr_to_excel("Analytical_Throughputs", Lr_rows)
+    write_a_max_to_excel("Analytical_a_max_K", a_max_rows)
+    write_metrics_to_excel("Analytical_Metrics_Jackson", metrics_rows)
 
     print("Analytical results saved to ./output.")
