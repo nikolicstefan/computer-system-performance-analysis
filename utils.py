@@ -217,8 +217,13 @@ def write_metrics_to_excel(sheet_name, rows):
                     cell.font = bold
 
 
-def build_relative_error_rows(analytical_rows, simulation_rows):
+def build_relative_error_rows(simulation_rows):
     rows = []
+
+    analytical_rows = pd.read_excel(
+        RESULTS_XLSX_PATH,
+        sheet_name="Analytical_Metrics_Jackson",
+    ).to_dict("records")
 
     for a_row, s_row in zip(analytical_rows, simulation_rows):
         row = {
@@ -227,11 +232,7 @@ def build_relative_error_rows(analytical_rows, simulation_rows):
         }
 
         for key in a_row:
-            if key in ("K", "r"):
-                row[key] = a_row[key]
-                continue
-
-            if key in ("a", "a_max"):
+            if key in ("K", "r", "a", "a_max"):
                 row[key] = a_row[key]
                 continue
 
